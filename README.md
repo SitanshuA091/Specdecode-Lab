@@ -2,7 +2,7 @@
 
 An experimental implementation and exploration of **speculative decoding** for faster autoregressive LLM inference.
 
-![Speculative Decoding: Draft and Target Models](https://developer-blogs.nvidia.com/wp-content/uploads/2025/09/speculative-decoding-draft-target-approach.gif)
+![Speculative Decoding: Draft and Target Models](.idea/speculative-decoding-draft-target-approach.gif)
 
 *Illustration of the draft–target speculative decoding process. Source: [NVIDIA Technical Blog](https://developer.nvidia.com/blog/an-introduction-to-speculative-decoding-for-reducing-latency-in-ai-inference/).*
 
