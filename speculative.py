@@ -3,11 +3,12 @@ import argparse
 import time
 
 import torch
+import config
 from transformers import AutoTokenizer, AutoModelForCausalLM
 
 
-TARGET_MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
-DRAFT_MODEL_ID = "Qwen/Qwen2.5-0.5B-Instruct"
+TARGET_MODEL_ID = config.verifier_model
+DRAFT_MODEL_ID = config.draft_model
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 DTYPE = torch.float16 if DEVICE.type == "cuda" else torch.float32
