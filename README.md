@@ -105,11 +105,11 @@ Representative per-prompt benchmark plots from the initial experiments:
 
 **1. KV Cache Prompt**
 
-![KV Cache Benchmark Results](benchmark_plots/benchmark_what_is_a_kv_cache.png)
+![KV Cache Benchmark Results](benchmark_plots/benchmark_what_is_a_kv_cache_cpu.png)
 
 **2. RNN Prompt**
 
-![RNN Benchmark Results](benchmark_plots/benchmark_explain_rnns_in_brief.png)
+![RNN Benchmark Results](benchmark_plots/benchmark_explain_rnns_in_brief_cpu.png)
 
 ### Observations
 
