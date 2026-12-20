@@ -262,6 +262,7 @@ def run_benchmark(
 
 # CSV export and summary
 
+
 def save_results(results, output_file, prompt):
 
     if not results:
@@ -270,8 +271,10 @@ def save_results(results, output_file, prompt):
 
     output_path = Path(output_file)
 
-    # Add experiment metadata to every row.
     timestamp = datetime.now().isoformat(timespec="seconds")
+
+    # Identify the device used for this experiment.
+    gpu_status = " Y" if DEVICE.type == "cuda" else " N"
 
     enriched_results = []
 
@@ -280,12 +283,15 @@ def save_results(results, output_file, prompt):
             "timestamp": timestamp,
             "prompt": prompt,
             **result,
+            "GPU": gpu_status,
         })
 
     fieldnames = list(enriched_results[0].keys())
 
-    # Append instead of overwriting previous experiments.
-    file_exists = output_path.exists() and output_path.stat().st_size > 0
+    file_exists = (
+        output_path.exists()
+        and output_path.stat().st_size > 0
+    )
 
     with open(
         output_path,
@@ -306,6 +312,7 @@ def save_results(results, output_file, prompt):
 
     print(f"\nResults appended to: {output_path.resolve()}")
     print(f"Records added: {len(enriched_results)}")
+    print(f"Execution device: {'GPU' if DEVICE.type == 'cuda' else 'CPU'}")
 
 
 
