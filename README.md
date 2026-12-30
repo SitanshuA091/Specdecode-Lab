@@ -65,6 +65,14 @@ python speculative.py --prompt "Explain speculative decoding briefly." --draft-l
 
 Benchmarks compare standard autoregressive greedy decoding against speculative greedy decoding across different draft lengths.
 
+Run a fresh comparison with warmups and repeated measurements:
+
+```powershell
+python benchmark.py --prompt "Explain speculative decoding briefly." --draft-lengths 3 5 8 --warmup 2 --repeats 5
+```
+
+The speculative decoder reuses and rolls back target and draft KV caches between verification rounds. Older rows in `benchmark_history.csv` were recorded before this change and measure an implementation that recomputed each full prefix; use new rows for comparisons with the current code. Check that `output_matches_baseline` is true before interpreting speed. CPU and GPU timings should be compared separately, and speculative decoding is not guaranteed to win on CPU: acceptance rate, model pair, prompt, and backend all affect the crossover point.
+
 **Evaluation metrics:**
 
 - Generation latency (seconds).
@@ -122,7 +130,7 @@ Representative per-prompt benchmark plots from the initial experiments:
 
 The experiments demonstrate that the speculative decoding implementation produces outputs equivalent to baseline greedy decoding, but has not yet achieved a throughput improvement.
 
-These results are preliminary CPU benchmarks across a limited set of prompts and should not be interpreted as a general performance comparison.
+These historical results are preliminary and include runs from the earlier implementation without cache reuse. They should not be interpreted as a performance comparison for the current implementation or as a general performance claim.
 ## Scope
 
 This is a learning and research-oriented project focused on understanding and reproducing speculative decoding, rather than building a general-purpose inference framework.
