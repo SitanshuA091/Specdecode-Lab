@@ -1,4 +1,4 @@
-timestamp,prompt,method,draft_length,run,generated_tokens,latency_seconds,tokens_per_second,drafted_tokens,accepted_tokens,acceptance_rate_pct,output_matches_baseline, GPU
+timestamp,prompt,method,draft_length,run,generated_tokens,latency_seconds,tokens_per_second,drafted_tokens,accepted_tokens,acceptance_rate_pct,output_matches_baseline,GPU
 2026-11-27T20:31:29,What is a KV cache?,baseline,,1,64,22.049387600000045,2.9025749449839537,,,,True, N
 2026-11-27T20:31:29,What is a KV cache?,baseline,,2,64,22.267027799998687,2.874204881533573,,,,True, N
 2026-11-27T20:31:29,What is a KV cache?,baseline,,3,64,22.241195500000686,2.8775431608430413,,,,True, N
@@ -83,3 +83,15 @@ timestamp,prompt,method,draft_length,run,generated_tokens,latency_seconds,tokens
 2026-12-20T08:17:29,What is FSDP in distributed training,speculative,8,1,64,6.391615263999938,10.013118336529558,159,45,28.30188679245283,True, Y
 2026-12-20T08:17:29,What is FSDP in distributed training,speculative,8,2,64,6.387094826999828,10.020205074998445,159,45,28.30188679245283,True, Y
 2026-12-20T08:17:29,What is FSDP in distributed training,speculative,8,3,64,6.351485350000075,10.076383156579151,159,45,28.30188679245283,True, Y
+2026-12-30T15:40:24,What is FSDP in distributed training,baseline,,1,64,28.500956099999712,2.2455387031735627,,,,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,baseline,,2,64,33.55452970000033,1.9073430792266288,,,,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,baseline,,3,64,26.8666189999999,2.3821382214114935,,,,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,3,1,64,47.17143229999965,1.3567533754958818,75,40,53.333333333333336,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,3,2,64,50.50316859999975,1.2672472198110816,75,40,53.333333333333336,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,3,3,64,56.18054960000018,1.1391842987595087,75,40,53.333333333333336,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,5,1,64,35.36270590000004,1.8098162561705984,111,42,37.83783783783784,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,5,2,64,35.788709800000106,1.7882734627108523,111,42,37.83783783783784,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,5,3,64,35.839210000000094,1.7857536480296254,111,42,37.83783783783784,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,8,1,64,39.171606299999894,1.633836496513552,159,45,28.30188679245283,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,8,2,64,39.530475300000035,1.6190040598879403,159,45,28.30188679245283,True, N
+2026-12-30T15:40:24,What is FSDP in distributed training,speculative,8,3,64,39.915204100000665,1.6033990416198056,159,45,28.30188679245283,True, N
