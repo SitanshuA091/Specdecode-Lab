@@ -146,6 +146,30 @@ def generate_draft(
 
     return torch.cat(draft_tokens, dim=-1)
 
+
+def _crop_cache(cache, length):
+    """Roll a Transformers KV cache back to a previously verified prefix."""
+    if hasattr(cache, "crop"):
+        current_length = cache.get_seq_length()
+        tokens_to_remove = current_length - length
+        if tokens_to_remove <= 0:
+            return cache
+
+        # Transformers 5.x Cache.crop() takes a negative token count to remove,
+        # rather than the desired final sequence length.
+        result = cache.crop(-tokens_to_remove)
+        return cache if result is None else result
+
+    # Compatibility with older Transformers releases that return a tuple of
+    # (key, value) tensors instead of a Cache object.
+    if isinstance(cache, (tuple, list)):
+        return tuple(
+            tuple(state[..., :length, :] for state in layer)
+            for layer in cache
+        )
+
+    raise TypeError(f"Unsupported KV cache type: {type(cache).__name__}")
+
 @torch.inference_mode()
 def verify_draft(
     target_model,
@@ -216,8 +240,29 @@ def speculative_decode(
     prompt,
     max_new_tokens=64,
     draft_length=5,
+    verbose=False,
 ):
     prompt_ids, _ = prepare_prompt(tokenizer, prompt)
+    start_time = time.perf_counter()
+
+    # Prefill both models once. Their caches are advanced in lockstep with the
+    # verified output instead of reprocessing the entire prefix every round.
+    prompt_mask = torch.ones_like(prompt_ids)
+    target_outputs = target_model(
+        input_ids=prompt_ids,
+        attention_mask=prompt_mask,
+        use_cache=True,
+    )
+    target_cache = target_outputs.past_key_values
+    target_next = target_outputs.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+
+    draft_outputs = draft_model(
+        input_ids=prompt_ids,
+        attention_mask=prompt_mask,
+        use_cache=True,
+    )
+    draft_cache = draft_outputs.past_key_values
+    draft_next = draft_outputs.logits[:, -1, :].argmax(dim=-1, keepdim=True)
 
     generated_ids = torch.empty(
         (1, 0),
@@ -231,42 +276,80 @@ def speculative_decode(
     total_accepted = 0
     iteration = 0
 
-    start_time = time.perf_counter()
-
     while generated_ids.shape[-1] < max_new_tokens:
 
         iteration += 1
 
         remaining_tokens = max_new_tokens - generated_ids.shape[-1]
 
-        current_prefix = torch.cat(
-            [prompt_ids, generated_ids],
-            dim=-1,
-        )
+        prefix_length = prompt_ids.shape[-1] + generated_ids.shape[-1]
 
         current_draft_length = min(draft_length, remaining_tokens)
 
-        # 1. Draft proposes K tokens.
-        draft_token_ids = generate_draft(
-            draft_model=draft_model,
-            prefix_ids=current_prefix,
-            draft_length=current_draft_length,
-            eos_token_id=eos_token_id,
-        )
+        # 1. Draft proposes K tokens using its persistent KV cache.
+        proposed = []
+        for index in range(current_draft_length):
+            proposed.append(draft_next)
+            if eos_token_id is not None and draft_next.item() == eos_token_id:
+                break
+            if index + 1 < current_draft_length:
+                next_mask = torch.ones(
+                    (1, prefix_length + index + 1),
+                    dtype=prompt_mask.dtype,
+                    device=DEVICE,
+                )
+                draft_outputs = draft_model(
+                    input_ids=draft_next,
+                    attention_mask=next_mask,
+                    past_key_values=draft_cache,
+                    use_cache=True,
+                )
+                draft_cache = draft_outputs.past_key_values
+                draft_next = draft_outputs.logits[:, -1, :].argmax(
+                    dim=-1, keepdim=True
+                )
+        draft_token_ids = torch.cat(proposed, dim=-1)
 
         total_drafted += draft_token_ids.shape[-1]
 
-        # 2. Target verifies the proposed tokens.
-        (
-            accepted_tokens,
-            correction_token,
-            bonus_token,
-            all_accepted,
-        ) = verify_draft(
-            target_model=target_model,
-            prefix_ids=current_prefix,
-            draft_token_ids=draft_token_ids,
+        # 2. Target verifies the block in one forward pass, extending its cache.
+        target_mask = torch.ones(
+            (1, prefix_length + draft_token_ids.shape[-1]),
+            dtype=prompt_mask.dtype,
+            device=DEVICE,
         )
+        target_outputs = target_model(
+            input_ids=draft_token_ids,
+            attention_mask=target_mask,
+            past_key_values=target_cache,
+            use_cache=True,
+        )
+        target_cache = target_outputs.past_key_values
+
+        accepted_tokens = []
+        correction_token = None
+        all_accepted = True
+        for index in range(draft_token_ids.shape[-1]):
+            predicted = (
+                target_next if index == 0
+                else target_outputs.logits[:, index - 1, :].argmax(
+                    dim=-1, keepdim=True
+                )
+            )
+            proposed_token = draft_token_ids[0, index].item()
+            predicted_token = predicted.item()
+            if proposed_token == predicted_token:
+                accepted_tokens.append(proposed_token)
+            else:
+                all_accepted = False
+                correction_token = predicted_token
+                break
+
+        bonus_token = None
+        if all_accepted:
+            bonus_token = target_outputs.logits[:, -1, :].argmax(
+                dim=-1, keepdim=True
+            ).item()
 
         total_accepted += len(accepted_tokens)
 
@@ -283,11 +366,12 @@ def speculative_decode(
                 dim=-1,
             )
 
-        print(
-            f"Iteration {iteration}: "
-            f"{len(accepted_tokens)}/{draft_token_ids.shape[-1]} "
-            f"draft tokens accepted"
-        )
+        if verbose:
+            print(
+                f"Iteration {iteration}: "
+                f"{len(accepted_tokens)}/{draft_token_ids.shape[-1]} "
+                f"draft tokens accepted"
+            )
 
         # 4. Handle the first rejected token.
         if not all_accepted:
@@ -303,11 +387,54 @@ def speculative_decode(
                 dim=-1,
             )
 
+            # Discard unverified cache entries, then commit the correction.
+            target_cache = _crop_cache(
+                target_cache, prefix_length + len(accepted_tokens)
+            )
+            draft_cache = _crop_cache(
+                draft_cache, prefix_length + len(accepted_tokens)
+            )
+            correction_outputs = target_model(
+                input_ids=correction_tensor,
+                attention_mask=torch.ones(
+                    (1, prefix_length + len(accepted_tokens) + 1),
+                    dtype=prompt_mask.dtype,
+                    device=DEVICE,
+                ),
+                past_key_values=target_cache,
+                use_cache=True,
+            )
+            target_cache = correction_outputs.past_key_values
+            target_next = correction_outputs.logits[:, -1, :].argmax(
+                dim=-1, keepdim=True
+            )
+            draft_outputs = draft_model(
+                input_ids=correction_tensor,
+                attention_mask=torch.ones(
+                    (1, prefix_length + len(accepted_tokens) + 1),
+                    dtype=prompt_mask.dtype,
+                    device=DEVICE,
+                ),
+                past_key_values=draft_cache,
+                use_cache=True,
+            )
+            draft_cache = draft_outputs.past_key_values
+            draft_next = draft_outputs.logits[:, -1, :].argmax(
+                dim=-1, keepdim=True
+            )
+
             if eos_token_id is not None and correction_token == eos_token_id:
                 break
 
         else:
             # All draft tokens matched.
+            if (
+                eos_token_id is not None
+                and generated_ids.shape[-1] > 0
+                and generated_ids[0, -1].item() == eos_token_id
+            ):
+                break
+
             # Add a bonus token only if generation budget remains.
             if generated_ids.shape[-1] < max_new_tokens:
 
@@ -320,6 +447,43 @@ def speculative_decode(
                 generated_ids = torch.cat(
                     [generated_ids, bonus_tensor],
                     dim=-1,
+                )
+
+                # The target cache already includes all accepted drafts.
+                target_outputs = target_model(
+                    input_ids=bonus_tensor,
+                    attention_mask=torch.ones(
+                        (1, prefix_length + draft_token_ids.shape[-1] + 1),
+                        dtype=prompt_mask.dtype,
+                        device=DEVICE,
+                    ),
+                    past_key_values=target_cache,
+                    use_cache=True,
+                )
+                target_cache = target_outputs.past_key_values
+                target_next = target_outputs.logits[:, -1, :].argmax(
+                    dim=-1, keepdim=True
+                )
+
+                # The draft cache is one accepted token behind because its
+                # final proposal was predicted but not fed into the model.
+                draft_cache = _crop_cache(
+                    draft_cache, prefix_length + draft_token_ids.shape[-1] - 1
+                )
+                draft_inputs = torch.cat([draft_token_ids[:, -1:], bonus_tensor], dim=-1)
+                draft_outputs = draft_model(
+                    input_ids=draft_inputs,
+                    attention_mask=torch.ones(
+                        (1, prefix_length + draft_token_ids.shape[-1] + 1),
+                        dtype=prompt_mask.dtype,
+                        device=DEVICE,
+                    ),
+                    past_key_values=draft_cache,
+                    use_cache=True,
+                )
+                draft_cache = draft_outputs.past_key_values
+                draft_next = draft_outputs.logits[:, -1, :].argmax(
+                    dim=-1, keepdim=True
                 )
 
                 if eos_token_id is not None and bonus_token == eos_token_id:
